@@ -1,14 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { useRoomStore } from '@/stores/room';
 
 const router = useRouter();
+const roomStore = useRoomStore();
 
-// P0 占位排名，P4/P6 接入真实结算数据
-const ranking = [
-  { rank: 1, nickname: '玩家二', score: 520, guesses: 4, artistTimes: 2 },
-  { rank: 2, nickname: '房主（你）', score: 470, guesses: 3, artistTimes: 2 },
-  { rank: 3, nickname: '玩家三', score: 300, guesses: 2, artistTimes: 1 },
-];
+/** 排名来自服务端 `score.final_result` 广播，前端不做任何计算。 */
+const ranking = computed(() => roomStore.finalRanking);
 
 const podiumLabels = ['冠军', '亚军', '季军'];
 </script>
@@ -24,10 +23,17 @@ const podiumLabels = ['冠军', '亚军', '季军'];
         :class="['podium-item', `rank-${item.rank}`]"
       >
         <div class="crown">{{ podiumLabels[item.rank - 1] }}</div>
-        <div class="podium-name">{{ item.nickname }}</div>
+        <div class="podium-name">
+          {{ item.nickname }}
+          <span v-if="item.playerId === roomStore.selfId" class="self">（你）</span>
+        </div>
         <div class="podium-score">{{ item.score }} 分</div>
       </div>
     </div>
+
+    <p v-if="ranking.length === 0" class="card empty">
+      暂无结算数据，请从游戏页进入或等待整局结束。
+    </p>
 
     <div class="card">
       <h3 class="section-title">完整排名</h3>
@@ -37,17 +43,13 @@ const podiumLabels = ['冠军', '亚军', '季军'];
             <th>名次</th>
             <th>玩家</th>
             <th>总积分</th>
-            <th>猜中次数</th>
-            <th>画师次数</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in ranking" :key="item.rank">
+          <tr v-for="item in ranking" :key="item.playerId">
             <td>{{ item.rank }}</td>
             <td>{{ item.nickname }}</td>
             <td>{{ item.score }}</td>
-            <td>{{ item.guesses }}</td>
-            <td>{{ item.artistTimes }}</td>
           </tr>
         </tbody>
       </table>
@@ -99,6 +101,15 @@ const podiumLabels = ['冠军', '亚军', '季军'];
 .podium-name {
   margin: 0.4rem 0;
   font-weight: 600;
+}
+.self {
+  color: #2563eb;
+  font-size: 0.8rem;
+}
+.empty {
+  margin: 0;
+  color: #6b7280;
+  font-size: 0.9rem;
 }
 .podium-score {
   color: #2563eb;

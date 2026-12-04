@@ -133,3 +133,101 @@
 - `room.join`（按房间号加入）仍由前端先查列表再 `joinById`；后续可加 `filterBy(['code'])` 支持服务端按房间号匹配。
 - 前端进入房间页依赖 `playerStore.nickname`；刷新页面后昵称暂未持久化（localStorage 留待 P5）。
 - 开始游戏后仅推进到 `STARTING` 并跳转游戏页，游戏页仍为 P0 占位，等待 P2。
+
+---
+
+## P2 实施记录（2026-12）
+
+### 范围
+
+完整游戏状态机：画师报名与选择、三选一选词、猜词判定与积分、轮次结算、最终排名、异常兜底。
+不含 Canvas 绘画同步（P3）与绘画阶段的断线暂停恢复（P5）。
+
+### 完成内容
+
+**共享层**
+
+| 文件 | 变更 |
+|---|---|
+| `constants/room-config.ts` | 新增 `STARTING_DURATION_MS`、`NEXT_ROUND_DURATION_MS`、`ROOM_SETTINGS_LIMITS` |
+| `constants/error-codes.ts` | 新增 `NOT_ALL_READY(3006)` |
+| `protocol/game.ts` | 新建：游戏流程 payload 类型（阶段、报名、选词、猜词、结算、排名） |
+
+**服务端**
+
+| 文件 | 说明 |
+|---|---|
+| `game/GameManager.ts` | 状态机主体：唯一入口 `transitionTo`、报名/选词/猜词/计分/结算/排名 |
+| `game/artist-selection.ts` | 纯函数 `selectArtist`，四级优先队列 + 随机 |
+| `game/word-pool.ts` | `FALLBACK_WORDS`、`loadWordPool`（Prisma 失败降级）、`pickWordOptions`（无放回） |
+| `game/word-mask.ts` | `buildWordMask` 生成全角下划线占位 |
+| `game/colyseus-clock.ts` | `Room.clock` → `GameClock` 适配器 |
+| `game/clock-types.ts` | 最小定时器接口，避免测试依赖 Colyseus 类型 |
+| `rooms/GameRoom.ts` | 接入 `GameManager`：新增 6 个消息处理器，`createGameHost()` 注入广播/定向发送/时钟，`removePlayer` 先通知管理器 |
+| `rooms/schema/GameState.ts` | 新增 `artistId` / `volunteers` / `phaseEndsAt` / `phaseDurationMs` / `wordLength` / `guessedCount` |
+| `rooms/schema/PlayerState.ts` | 新增 `hasDrawn` / `guessedThisRound` / `guessRank` |
+
+**前端**
+
+| 文件 | 说明 |
+|---|---|
+| `stores/room.ts` | 新增 10 个游戏字段与 5 个方法；`answerFeedback` 区分猜中/猜错；500ms ticker 驱动倒计时 |
+| `views/GameView.vue` | 整体重写：按阶段渲染报名/选词/结算/排名，顶栏显示真实轮次与画师昵称，侧栏猜词输入 |
+| `views/ResultView.vue` | 由占位假数据改为读取 `score.final_result` 真实排名 |
+
+**验证脚本**
+
+| 脚本 | 断言数 | 说明 |
+|---|---|---|
+| `apps/web/scripts/verify-game.mjs` | 18 | 完整一局：开始→报名→选词→绘画→猜词→结算→排名 |
+
+### 关键决策
+
+- **正确答案绝不进 schema**：`@colyseus/schema` 状态全量同步给所有客户端，
+  因此答案只存于 `GameManager` 私有字段，状态里仅有 `wordLength`。
+- **单一阶段入口**：所有阶段切换经 `transitionTo()`，先清定时器 → 写状态 → 广播 → 排下一阶段，
+  避免旧定时器引发的阶段跳变。
+- **四级优先队列**：`selectArtist` 用「已报名且未画过 > 未画过 > 已报名 > 全部在线」，
+  配合全员画过则重置，兼顾公平与不卡局。
+- **错误只回发起者**：`runGameAction` 统一捕获 `AppError`，避免 20 人房间被错误刷屏。
+- **时钟可注入**：`GameClock` 抽象让游戏逻辑用例全部用手写 `FakeClock` 精确推进，
+  无需真实等待。
+- **结算先于清理**：`handlePlayerLeave` 在 `finishRound` 之后才清 `artistId`，
+  否则结算 payload 取不到画师昵称。
+
+### 遇到的问题与修复
+
+1. **e2e 首次运行 `ReferenceError: otherRoom is not defined`**
+   —— 脚本在未知画师身份时就引用 `otherRoom`。修复：补 `otherRoom` 定义。
+2. **`game.word_options` 等待超时**
+   —— 消息在阶段切换瞬间发出，脚本等 `WORD_SELECTION` 状态后才挂监听，消息已丢失。
+   修复：新增 `waitMessageOnAny(rooms, type)`，在还不知道画师时于两个房间上同时挂监听，
+   顺带把「候选词接收方必须是画师」变成强断言。
+3. **`.env` 丢失导致后端启动失败（`DATABASE_URL: Required`）**
+   —— 早前 `pnpm install --force` 破坏了 node_modules 与环境文件。
+   修复：重建 `apps/server/.env`（已被 `.gitignore` 忽略，不影响仓库）。
+4. **画师离开时结算 payload 昵称为空**
+   —— 原实现先 `state.artistId = ''` 再 `finishRound`，payload 取不到玩家。
+   修复：调整为「先结算、后清空」，并新增单测锁住该行为。
+5. **长局画师次序固化**
+   —— 所有人都画过后 `hasDrawn` 恒为 true，优先队列退化成固定顺序。
+   修复：`resetDrawnCycleIfExhausted()` 在选画师前重置，新增单测验证。
+6. **猜错无任何反馈**
+   —— 玩家无法区分「猜错」与「消息丢失」。
+   修复：新增 `answer.wrong` 定向回执（不含答案），前端 `answerFeedback` 展示。
+
+### 已知问题 / 限制
+
+- Canvas 绘画同步未实现，`draw.*` 消息仍只有常量定义。
+- 绘画阶段画师断线直接结算本轮，未做「暂停 + 等待重连」。
+- `answer.wrong` 未做频率限制（P5 统一加限流）。
+- 前端未展示 `ROUND_RESULT` 的结束原因文案。
+- 词库读取失败静默降级，缺少可观测告警。
+
+### P3 建议
+
+1. Canvas 绘画：标准化坐标 `0~1`、`draw.points` 批量（30~50ms）发送、`draw.clear` / `draw.undo`。
+2. 笔迹快照：中途加入的玩家通过 `draw.snapshot` 补齐历史笔迹。
+3. 仅画师可绘制的服务端校验（`phase === DRAWING && artistId === sessionId`）。
+4. 绘画消息大小与频率限制，避免单条消息过大。
+5. 前端画布 pointer 事件 + 自适应尺寸（`touch-action: none` 已就位）。

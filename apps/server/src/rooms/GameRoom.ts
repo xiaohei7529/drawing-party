@@ -29,6 +29,8 @@ import { serializeRoomInfo } from './room-serializer';
 import { createDefaultRoomSettings, mergeRoomSettings } from './room-settings';
 import type { RoomMetadata } from './room-metadata';
 import { checkCanStart, pickNextHost, type RoomRulePlayer } from './room-rules';
+import { createColyseusClock } from '../game/colyseus-clock';
+import { GameManager, type GameManagerHost } from '../game/GameManager';
 
 // colyseus 0.15 以 CJS 发布，Node ESM 无法解析其具名导出，改用默认导入后解构。
 const { Room } = colyseus;
@@ -50,6 +52,9 @@ export class GameRoom extends Room<GameState> {
 
   /** 房间密码哈希（不进入同步状态） */
   private passwordHash = '';
+
+  /** 游戏流程管理器（P2） */
+  private gameManager: GameManager | null = null;
 
   /** 房间号 -> 避免重复生成 */
   private static readonly usedCodes = new Set<string>();
@@ -86,6 +91,7 @@ export class GameRoom extends Room<GameState> {
     });
 
     this.registerHandlers();
+    this.gameManager = new GameManager(this.createGameHost());
 
     logger.info({ roomId: this.roomId, code }, 'GameRoom 已创建');
   }
@@ -184,6 +190,8 @@ export class GameRoom extends Room<GameState> {
   }
 
   override onDispose(): void {
+    this.gameManager?.dispose();
+    this.gameManager = null;
     GameRoom.usedCodes.delete(this.state.code);
     logger.info({ roomId: this.roomId, code: this.state.code }, 'GameRoom 已销毁');
   }
@@ -214,6 +222,30 @@ export class GameRoom extends Room<GameState> {
 
     this.onMessage(MessageType.GameStart, (client: Client) => {
       this.handleStartGame(client);
+    });
+
+    this.onMessage(MessageType.GameVolunteer, (client: Client) => {
+      this.runGameAction(client, MessageType.GameVolunteerList, () =>
+        this.gameManager?.registerVolunteer(client.sessionId),
+      );
+    });
+
+    this.onMessage(MessageType.GameVolunteerCancel, (client: Client) => {
+      this.runGameAction(client, MessageType.GameVolunteerList, () =>
+        this.gameManager?.cancelVolunteer(client.sessionId),
+      );
+    });
+
+    this.onMessage(MessageType.GameWordSelect, (client: Client, payload: { word?: string }) => {
+      this.runGameAction(client, MessageType.GameWordSelected, () =>
+        this.gameManager?.selectWord(client.sessionId, String(payload?.word ?? '')),
+      );
+    });
+
+    this.onMessage(MessageType.AnswerSubmit, (client: Client, payload: { answer?: string }) => {
+      this.runGameAction(client, MessageType.AnswerWrong, () =>
+        this.gameManager?.submitAnswer(client.sessionId, String(payload?.answer ?? '')),
+      );
     });
 
     this.onMessage(MessageType.RoomLeave, (client: Client) => {
@@ -306,18 +338,72 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    // P1 仅推进阶段并广播，完整玩法由 P2 接管
-    this.state.phase = GamePhase.STARTING;
-    this.bumpVersion();
-    this.updateMetadataPhase();
+    try {
+      this.gameManager?.startGame();
+      this.updateMetadataPhase();
 
-    this.broadcast(
-      MessageType.GameStarted,
-      buildResponse<GameStartedPayload>(MessageType.GameStarted, {
-        data: { roomId: this.roomId, code: this.state.code },
+      this.broadcast(
+        MessageType.GameStarted,
+        buildResponse<GameStartedPayload>(MessageType.GameStarted, {
+          data: { roomId: this.roomId, code: this.state.code },
+        }),
+      );
+      logger.info({ roomId: this.roomId, playerId: client.sessionId }, '游戏开始');
+    } catch (error) {
+      this.sendGameError(client, MessageType.GameStarted, error);
+    }
+  }
+
+  /** 统一执行管理器动作：异常转为标准错误响应，只回给发起者。 */
+  private runGameAction(
+    client: Client,
+    errorType: string,
+    action: () => void | undefined,
+  ): void {
+    try {
+      action();
+    } catch (error) {
+      this.sendGameError(client, errorType, error);
+    }
+  }
+
+  private sendGameError(client: Client, type: string, error: unknown): void {
+    const appError =
+      error instanceof AppError ? error : new AppError(ErrorCode.UNKNOWN, '操作失败');
+    this.sendError(client, type, appError.code, appError.message);
+  }
+
+  /** 构造管理器所需的外部依赖（只暴露必要能力，避免管理器直接触碰 Room）。 */
+  private createGameHost(): GameManagerHost {
+    return {
+      getState: () => this.state,
+      getSettings: () => ({
+        minPlayers: this.state.settings.minPlayers,
+        maxPlayers: this.state.settings.maxPlayers,
+        totalRounds: this.state.settings.totalRounds,
+        volunteerDurationMs: this.state.settings.volunteerDurationMs,
+        wordSelectionDurationMs: this.state.settings.wordSelectionDurationMs,
+        drawingDurationMs: this.state.settings.drawingDurationMs,
+        roundResultDurationMs: this.state.settings.roundResultDurationMs,
       }),
-    );
-    logger.info({ roomId: this.roomId, playerId: client.sessionId }, '游戏开始');
+      broadcast: (type: string, payload: unknown) => {
+        this.broadcast(type, payload);
+        this.syncMetadataPhase();
+      },
+      sendTo: (playerId: string, type: string, payload: unknown) => {
+        const target = this.clients.find((candidate) => candidate.sessionId === playerId);
+        target?.send(type, payload);
+      },
+      clock: createColyseusClock(this.clock),
+    };
+  }
+
+  /** 阶段变化时同步 metadata，让大厅列表显示正确状态。 */
+  private syncMetadataPhase(): void {
+    if (this.state.phase === GamePhase.WAITING) {
+      return;
+    }
+    this.updateMetadataPhase();
   }
 
   // ---------------------------------------------------------------- 内部工具
@@ -327,6 +413,10 @@ export class GameRoom extends Room<GameState> {
     if (!player) {
       return;
     }
+
+    // 通知管理器：清理报名、处理画师离开导致的提前结算
+    this.gameManager?.handlePlayerLeave(sessionId);
+
     this.state.players.delete(sessionId);
     this.bumpVersion();
 

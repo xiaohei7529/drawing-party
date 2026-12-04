@@ -158,3 +158,68 @@ class PlayerState {
 3. 所有在线玩家 `ready === true`，否则 3006 `NOT_ALL_READY`
 
 房主默认视为已准备，且在等待阶段始终 `ready === true`。
+
+## P2 实际实现说明（游戏状态机）
+
+### 新增同步状态字段
+
+```ts
+class GameState {
+  roundNumber: number;      // 当前轮次（0 表示未开始）
+  totalRounds: number;      // 整局总轮数，开始时从 settings 快照
+  artistId: string;         // 当前画师；空串表示未选出
+  volunteers: string[];     // 本轮报名者 sessionId 列表
+  phaseEndsAt: number;      // 阶段结束的服务端时间戳，0 表示无倒计时
+  phaseDurationMs: number;  // 阶段总时长，供前端画进度条
+  wordLength: number;       // 当前词字数（用于生成占位符）
+  guessedCount: number;     // 本轮已猜中人数
+}
+
+class PlayerState {
+  hasDrawn: boolean;        // 本局是否已担任过画师（轮换用）
+  guessedThisRound: boolean;// 本轮是否已猜中（防重复计分）
+  guessRank: number;        // 本轮猜中名次，0 表示未猜中
+}
+```
+
+### P2 消息一览
+
+| 方向 | 消息 | 目标 | 说明 |
+|---|---|---|---|
+| C→S | `game.volunteer` | — | 报名成为画师 |
+| C→S | `game.volunteer_cancel` | — | 取消报名 |
+| S→C | `game.volunteer_list` | 全体 | 报名列表 + `endsAt` |
+| S→C | `game.phase_changed` | 全体 | 阶段、轮次、`phaseEndsAt`、`phaseDurationMs` |
+| S→C | `game.started` | 全体 | 开始成功；失败时错误只回房主 |
+| S→C | `game.artist_selected` | 全体 | `artistId` / `artistNickname` / `roundNumber` |
+| S→C | `game.word_options` | **仅画师** | 3 个候选词 + `endsAt` |
+| C→S | `game.word_select` | — | 画师提交所选词 |
+| S→C | `game.word_selected` | 全体 | `wordMask` + `wordLength`（**不含答案**） |
+| C→S | `answer.submit` | — | 提交猜词 |
+| S→C | `answer.correct` | **仅猜中者** | `rank` / `gained` / `totalScore` / `word` |
+| S→C | `answer.wrong` | **仅提交者** | 猜错回执，不含答案 |
+| S→C | `answer.player_guessed` | 全体 | 有人猜中：`nickname` / `rank` / `guessedCount` |
+| S→C | `score.round_result` | 全体 | `word` / `entries` / `artistScore` / `reason` |
+| S→C | `score.final_result` | 全体 | `ranking[]` 按分数降序 |
+
+### 阶段枚举与轮次结束原因
+
+- 阶段：`STARTING / VOLUNTEER / WORD_SELECTION / DRAWING / ROUND_RESULT / NEXT_ROUND /
+  GAME_FINISHED`（异常态 `ABORTED`）。
+- `score.round_result.reason`：`NORMAL`（时间到）/ `ALL_GUESSED`（全员猜中）/
+  `ARTIST_LEFT`（画师离开）。
+
+### 为什么候选词与答案不走同步状态
+
+Colyseus 的 `@colyseus/schema` 状态会全量同步给房间内**所有**客户端，
+任何写进 `GameState` 的字段都不可能只让部分人看到。因此：
+
+- 候选词用 `sendTo(artistId, ...)` 定向发送。
+- 正确答案只存于 `GameManager` 私有字段，直到 `score.round_result` 才公开。
+- 状态里只保留 `wordLength`，前端据此渲染 `＿＿＿` 占位符。
+
+### 倒计时的权威来源
+
+`phaseEndsAt` 是**服务端时间戳**，前端用本地时间与之比较得到剩余秒数。
+避免逐秒广播 `game.timer` 造成的消息量，同时服务端的定时器仍是唯一触发者：
+即使前端时钟偏差，阶段推进也不会由客户端触发。
