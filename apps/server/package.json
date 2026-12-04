@@ -1,0 +1,45 @@
+{
+  "name": "@drawing-party/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "tsx ../../database/seeds/seed.ts"
+  },
+  "prisma": {
+    "seed": "tsx ../../database/seeds/seed.ts"
+  },
+  "dependencies": {
+    "@colyseus/schema": "2.0.34",
+    "@drawing-party/constants": "workspace:*",
+    "@drawing-party/protocol": "workspace:*",
+    "@drawing-party/shared": "workspace:*",
+    "@prisma/client": "5.22.0",
+    "colyseus": "0.15.17",
+    "cors": "2.8.5",
+    "dotenv": "16.4.5",
+    "express": "4.21.2",
+    "pino": "9.5.0",
+    "zod": "3.23.8"
+  },
+  "devDependencies": {
+    "@types/cors": "2.8.17",
+    "@types/express": "4.17.21",
+    "@types/supertest": "6.0.2",
+    "pino-pretty": "11.3.0",
+    "prisma": "5.22.0",
+    "supertest": "7.0.0",
+    "tsup": "8.3.5",
+    "tsx": "4.19.2",
+    "typescript": "5.6.3",
+    "vitest": "2.1.8"
+  }
+}

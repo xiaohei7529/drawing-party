@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import { useRouter } from 'vue-router';
+
+const router = useRouter();
+
+// P0 占位排名，P4/P6 接入真实结算数据
+const ranking = [
+  { rank: 1, nickname: '玩家二', score: 520, guesses: 4, artistTimes: 2 },
+  { rank: 2, nickname: '房主（你）', score: 470, guesses: 3, artistTimes: 2 },
+  { rank: 3, nickname: '玩家三', score: 300, guesses: 2, artistTimes: 1 },
+];
+
+const podiumLabels = ['冠军', '亚军', '季军'];
+</script>
+
+<template>
+  <section class="result">
+    <h2 class="page-title">游戏结算</h2>
+
+    <div class="podium">
+      <div
+        v-for="item in ranking.slice(0, 3)"
+        :key="item.rank"
+        :class="['podium-item', `rank-${item.rank}`]"
+      >
+        <div class="crown">{{ podiumLabels[item.rank - 1] }}</div>
+        <div class="podium-name">{{ item.nickname }}</div>
+        <div class="podium-score">{{ item.score }} 分</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">完整排名</h3>
+      <table class="rank-table">
+        <thead>
+          <tr>
+            <th>名次</th>
+            <th>玩家</th>
+            <th>总积分</th>
+            <th>猜中次数</th>
+            <th>画师次数</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in ranking" :key="item.rank">
+            <td>{{ item.rank }}</td>
+            <td>{{ item.nickname }}</td>
+            <td>{{ item.score }}</td>
+            <td>{{ item.guesses }}</td>
+            <td>{{ item.artistTimes }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="actions">
+      <button class="secondary" @click="router.push('/lobby')">返回大厅</button>
+      <button @click="router.push('/room')">下一局</button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.result {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.podium {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+.podium-item {
+  flex: 1;
+  max-width: 180px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 1rem;
+}
+.rank-1 {
+  border-color: #fbbf24;
+  box-shadow: 0 4px 14px rgba(251, 191, 36, 0.25);
+}
+.crown {
+  font-size: 0.85rem;
+  color: #92400e;
+  font-weight: 700;
+}
+.rank-1 .crown {
+  color: #b45309;
+}
+.podium-name {
+  margin: 0.4rem 0;
+  font-weight: 600;
+}
+.podium-score {
+  color: #2563eb;
+  font-weight: 700;
+}
+.section-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+.rank-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.rank-table th,
+.rank-table td {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+.rank-table th {
+  color: #6b7280;
+  font-weight: 600;
+}
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+@media (max-width: 640px) {
+  .podium {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .podium-item {
+    max-width: none;
+  }
+  .rank-table {
+    font-size: 0.8rem;
+  }
+}
+</style>

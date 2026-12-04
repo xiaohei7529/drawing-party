@@ -1,0 +1,39 @@
+# 画个痛快 - 后端多阶段构建
+FROM node:20-alpine AS base
+RUN corepack enable
+WORKDIR /app
+
+# 依赖层（利用缓存）
+FROM base AS deps
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY packages/constants/package.json packages/constants/
+COPY packages/protocol/package.json packages/protocol/
+COPY packages/shared/package.json packages/shared/
+COPY apps/server/package.json apps/server/
+RUN pnpm install --frozen-lockfile --filter @drawing-party/server... 
+
+# 构建层
+FROM deps AS build
+COPY tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/server ./apps/server
+RUN pnpm --filter @drawing-party/constants build \
+ && pnpm --filter @drawing-party/protocol build \
+ && pnpm --filter @drawing-party/shared build \
+ && pnpm --filter @drawing-party/server exec prisma generate \
+ && pnpm --filter @drawing-party/server build
+
+# 运行层
+FROM node:20-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+RUN corepack enable
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/server/node_modules ./apps/server/node_modules
+COPY --from=build /app/apps/server/dist ./apps/server/dist
+COPY --from=build /app/apps/server/prisma ./apps/server/prisma
+COPY --from=build /app/packages ./packages
+COPY pnpm-workspace.yaml package.json ./
+WORKDIR /app/apps/server
+EXPOSE 2567
+CMD ["node", "dist/index.js"]

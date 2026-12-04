@@ -1,0 +1,29 @@
+{
+  "name": "@drawing-party/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@drawing-party/constants": "workspace:*",
+    "@drawing-party/protocol": "workspace:*",
+    "@drawing-party/shared": "workspace:*",
+    "colyseus.js": "0.15.26",
+    "pinia": "2.2.8",
+    "vue": "3.5.47",
+    "vue-router": "4.4.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.1",
+    "typescript": "5.6.3",
+    "vite": "5.4.11",
+    "vitest": "2.1.8",
+    "vue-tsc": "2.1.10"
+  }
+}

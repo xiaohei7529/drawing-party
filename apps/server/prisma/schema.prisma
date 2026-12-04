@@ -1,0 +1,56 @@
+// 画个痛快 Prisma Schema
+// 数据源：MySQL（本地开发使用 Laragon MySQL 5.7）
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+/// 玩家（基于昵称的内网轻量身份）
+model Player {
+  id        String   @id @default(uuid())
+  nickname  String   @db.VarChar(32)
+  avatar    String?  @db.VarChar(255)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([nickname])
+  @@map("players")
+}
+
+/// 房间（持久化的房间基础信息）
+model Room {
+  id        String   @id @default(uuid())
+  code      String   @unique @db.VarChar(16)
+  password  String?  @db.VarChar(64)
+  hostId    String?  @db.VarChar(64)
+  status    String   @default("WAITING") @db.VarChar(24)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  words     Word[]
+
+  @@map("rooms")
+}
+
+/// 词库（P0 占位模型，P2/P4 使用）
+model Word {
+  id         String   @id @default(uuid())
+  word       String   @db.VarChar(64)
+  aliases    String?  @db.Text
+  difficulty String   @default("NORMAL") @db.VarChar(16)
+  category   String?  @db.VarChar(32)
+  enabled    Boolean  @default(true)
+  roomId     String?
+  room       Room?    @relation(fields: [roomId], references: [id])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([difficulty, enabled])
+  @@map("words")
+}

@@ -1,0 +1,37 @@
+{
+  "name": "drawing-party",
+  "version": "0.1.0",
+  "private": true,
+  "description": "画个痛快 (Drawing Party) - 多人实时你画我猜派对游戏 Monorepo",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=18.18.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter \"./packages/**\" build",
+    "dev": "pnpm build:packages && pnpm -r --parallel dev",
+    "dev:web": "pnpm --filter @drawing-party/web dev",
+    "dev:server": "pnpm --filter @drawing-party/server dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @drawing-party/server db:generate",
+    "db:migrate": "pnpm --filter @drawing-party/server db:migrate",
+    "db:seed": "pnpm --filter @drawing-party/server db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.15.0",
+    "@types/node": "22.10.2",
+    "eslint": "9.15.0",
+    "eslint-plugin-vue": "9.32.0",
+    "globals": "^14.0.0",
+    "prettier": "3.10.1",
+    "typescript": "5.6.3",
+    "typescript-eslint": "8.16.0",
+    "vue-eslint-parser": "9.4.3"
+  }
+}
