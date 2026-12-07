@@ -92,6 +92,9 @@ node apps/web/scripts/verify-rooms.mjs
 
 # P2 游戏流程：开始/报名/选词/绘画/猜词计分/结算/最终排名（18 项断言）
 node apps/web/scripts/verify-game.mjs
+
+# 加入流程回归：不误跳游戏页、同名重进不重复（6 项断言）
+node apps/web/scripts/verify-join-regression.mjs
 ```
 
 ## HTTP 接口

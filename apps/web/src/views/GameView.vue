@@ -72,6 +72,11 @@ function chooseWord(word: string): void {
   roomStore.selectWord(word);
 }
 
+/** 结算页依赖 store 里的排名，因此只在离开游戏时断开，跳转结算时保持连接。 */
+function goToResult(): void {
+  router.push('/result');
+}
+
 /** 直接访问 /game 且没有房间连接时，回到房间页重新建立连接。 */
 onMounted(() => {
   if (!roomStore.room) {
@@ -233,7 +238,7 @@ watch(
 
     <div v-if="roomStore.phase === 'GAME_FINISHED'" class="actions">
       <button class="secondary" @click="router.push('/lobby')">返回大厅</button>
-      <button @click="router.push('/result')">查看完整结算</button>
+      <button @click="goToResult">查看完整结算</button>
     </div>
   </section>
 </template>

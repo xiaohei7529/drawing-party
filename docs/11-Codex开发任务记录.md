@@ -231,3 +231,52 @@
 3. 仅画师可绘制的服务端校验（`phase === DRAWING && artistId === sessionId`）。
 4. 绘画消息大小与频率限制，避免单条消息过大。
 5. 前端画布 pointer 事件 + 自适应尺寸（`touch-action: none` 已就位）。
+
+---
+
+## P2 缺陷修复记录（加入房间流程）
+
+### 现象
+
+1. 玩家加入房间后直接跳进游戏页，没有机会准备。
+2. 返回大厅再进入，房间里出现同名重复玩家。
+
+### 根因（三处，互相独立）
+
+1. **首个状态补丁未到达就写状态**
+   Colyseus 的 `create()` / `joinById()` resolve 时，客户端持有的仍是空 schema，
+   `state.phase` 为 `undefined`（已用诊断脚本实测确认）。`syncFromState` 把
+   `undefined` 写进 `phase`，RoomView 的 `phase !== 'WAITING'` 立即为真 → 误跳游戏页。
+2. **离开页面没有释放连接**
+   `GameView` / `ResultView` 的「返回大厅」只做 `router.push`，顶栏「首页 / 大厅」
+   更是普通 `RouterLink`。连接与玩家记录留在服务端，重进时又新建一条连接 → 同名两人。
+3. **重连宽限期内的离线残留未清理**
+   刷新页面时旧连接走 `allowReconnection(60)`，期间以 `online = false` 留在房间；
+   同名玩家重新加入时直接新增，形成同名重复。
+
+### 修复
+
+| 位置 | 改动 |
+|---|---|
+| `stores/room.ts` | 新增 `isStateSynced`；`syncFromState` 以「房间号已到达」为同步判据，未同步时直接 return；所有字段按可选处理，避免 undefined 覆盖 |
+| `stores/room.ts` | 新增 `answerFeedback` 已在 P2 加入；本次补充 `isStateSynced` 的 bind/leave 重置 |
+| `views/RoomView.vue` | 跳转条件改为 `isStateSynced && phase !== 'WAITING'` |
+| `router/index.ts` | 新增全局 `beforeEach`：离开 room/game/result 路由时自动 `leaveRoom()`，覆盖顶栏导航等所有出口 |
+| `rooms/room-rules.ts` | 新增纯函数 `findOfflineDuplicates`（只清理同名且离线的玩家） |
+| `rooms/GameRoom.ts` | `onJoin` 中先 `removeOfflineDuplicate(nickname)` 再插入新玩家 |
+
+### 验证
+
+| 项目 | 结果 |
+|---|---|
+| 新增 `verify-join-regression.mjs` | 6/6 通过（含 `phase=undefined` 实测、同名重进只剩一人） |
+| `pnpm -r test` | 89 通过（server 77 + shared 12） |
+| `pnpm -r typecheck` / `lint` | 全绿 |
+| `verify-rooms.mjs` | 12/12 通过 |
+| `verify-game.mjs` | 18/18 通过 |
+
+### 遗留说明
+
+- 在线同名玩家仍允许共存（同一房间重名是既有行为），去重只针对离线残留。
+- 玩家主动关闭标签页时旧连接仍会占用 60 秒宽限期；若期间同名重进会被清理，
+  但那条旧连接的 `allowReconnection` Promise 要等超时才落定，属预期行为。

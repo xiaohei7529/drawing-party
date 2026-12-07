@@ -33,6 +33,12 @@ export const useRoomStore = defineStore('room', () => {
   const answerFeedback = ref('');
   const roundResult = ref<RoundResultPayload | null>(null);
   const finalRanking = ref<FinalRankingEntry[]>([]);
+  /**
+   * 首次状态补丁是否已到达。
+   * Colyseus 的 create()/joinById() 一返回就把 Room 交给我们，但此时拿到的还是
+   * 一个空 schema，所有字段都是 undefined，真正的数据要走第一次 patch。
+   */
+  const isStateSynced = ref(false);
   const now = ref(Date.now());
   let ticker: ReturnType<typeof setInterval> | null = null;
 
@@ -63,30 +69,37 @@ export const useRoomStore = defineStore('room', () => {
     if (!currentRoom) {
       return;
     }
+    // 首次 patch 之前所有字段都是 undefined，这里一律按可选处理。
     const state = currentRoom.state as {
-      code: string;
-      phase: string;
-      roundNumber: number;
-      totalRounds: number;
-      hostId: string;
-      hasPassword: boolean;
-      settings: RoomSettingsPayload;
-      players: Map<string, PlayerSummary>;
-      artistId: string;
-      volunteers: string[];
-      phaseEndsAt: number;
-      wordLength: number;
-      guessedCount: number;
+      code?: string;
+      phase?: string;
+      roundNumber?: number;
+      totalRounds?: number;
+      hostId?: string;
+      hasPassword?: boolean;
+      settings?: RoomSettingsPayload;
+      players?: Map<string, PlayerSummary>;
+      artistId?: string;
+      volunteers?: string[];
+      phaseEndsAt?: number;
+      wordLength?: number;
+      guessedCount?: number;
     };
+
+    // 房间号是服务端生成后随首个 patch 一起到达，可作为「状态已同步」的判据。
+    if (typeof state.code !== 'string' || state.code.length === 0) {
+      return;
+    }
+    isStateSynced.value = true;
 
     roomId.value = currentRoom.roomId;
     roomCode.value = state.code;
-    phase.value = state.phase;
-    roundNumber.value = state.roundNumber;
-    totalRounds.value = state.totalRounds;
-    hostId.value = state.hostId;
-    hasPassword.value = state.hasPassword;
-    players.value = Array.from(state.players.values()).map((player) => ({
+    phase.value = state.phase ?? 'WAITING';
+    roundNumber.value = state.roundNumber ?? 0;
+    totalRounds.value = state.totalRounds ?? 0;
+    hostId.value = state.hostId ?? '';
+    hasPassword.value = state.hasPassword === true;
+    players.value = Array.from(state.players?.values() ?? []).map((player) => ({
       id: player.id,
       nickname: player.nickname,
       isHost: player.isHost,
@@ -94,25 +107,29 @@ export const useRoomStore = defineStore('room', () => {
       online: player.online,
       score: player.score,
     }));
-    settings.value = {
-      minPlayers: state.settings.minPlayers,
-      maxPlayers: state.settings.maxPlayers,
-      totalRounds: state.settings.totalRounds,
-      volunteerDurationMs: state.settings.volunteerDurationMs,
-      wordSelectionDurationMs: state.settings.wordSelectionDurationMs,
-      drawingDurationMs: state.settings.drawingDurationMs,
-      roundResultDurationMs: state.settings.roundResultDurationMs,
-    };
-    artistId.value = state.artistId;
-    volunteers.value = Array.from(state.volunteers);
-    phaseEndsAt.value = state.phaseEndsAt;
-    wordLength.value = state.wordLength;
-    guessedCount.value = state.guessedCount;
+    const syncedSettings = state.settings;
+    settings.value = syncedSettings
+      ? {
+          minPlayers: syncedSettings.minPlayers,
+          maxPlayers: syncedSettings.maxPlayers,
+          totalRounds: syncedSettings.totalRounds,
+          volunteerDurationMs: syncedSettings.volunteerDurationMs,
+          wordSelectionDurationMs: syncedSettings.wordSelectionDurationMs,
+          drawingDurationMs: syncedSettings.drawingDurationMs,
+          roundResultDurationMs: syncedSettings.roundResultDurationMs,
+        }
+      : null;
+    artistId.value = state.artistId ?? '';
+    volunteers.value = Array.from(state.volunteers ?? []);
+    phaseEndsAt.value = state.phaseEndsAt ?? 0;
+    wordLength.value = state.wordLength ?? 0;
+    guessedCount.value = state.guessedCount ?? 0;
   }
 
   /** 绑定状态变更回调，保持视图实时。 */
   function bindRoom(nextRoom: Room): void {
     room.value = nextRoom;
+    isStateSynced.value = false;
     errorMessage.value = '';
     answerFeedback.value = '';
     wordOptions.value = [];
@@ -198,6 +215,7 @@ export const useRoomStore = defineStore('room', () => {
   async function leaveRoom(): Promise<void> {
     const currentRoom = room.value;
     room.value = null;
+    isStateSynced.value = false;
     roomId.value = '';
     roomCode.value = '';
     phase.value = 'WAITING';
@@ -241,6 +259,7 @@ export const useRoomStore = defineStore('room', () => {
     answerFeedback,
     roundResult,
     finalRanking,
+    isStateSynced,
     selfId,
     isHost,
     selfPlayer,

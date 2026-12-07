@@ -28,7 +28,12 @@ import { PlayerState } from './schema/PlayerState';
 import { serializeRoomInfo } from './room-serializer';
 import { createDefaultRoomSettings, mergeRoomSettings } from './room-settings';
 import type { RoomMetadata } from './room-metadata';
-import { checkCanStart, pickNextHost, type RoomRulePlayer } from './room-rules';
+import {
+  checkCanStart,
+  findOfflineDuplicates,
+  pickNextHost,
+  type RoomRulePlayer,
+} from './room-rules';
 import { createColyseusClock } from '../game/colyseus-clock';
 import { GameManager, type GameManagerHost } from '../game/GameManager';
 
@@ -131,6 +136,10 @@ export class GameRoom extends Room<GameState> {
     player.online = true;
     player.ready = false;
     player.score = 0;
+
+    // 同一个昵称的离线残留（刷新页面或换标签页重进）先清掉：
+    // 旧连接在重连宽限期内还挂在房间里，直接新增会让同一个人出现两次。
+    this.removeOfflineDuplicate(player.nickname);
 
     const isFirstPlayer = this.state.players.size === 0;
     if (isFirstPlayer) {
@@ -407,6 +416,27 @@ export class GameRoom extends Room<GameState> {
   }
 
   // ---------------------------------------------------------------- 内部工具
+
+  /**
+   * 清理同名离线玩家。
+   *
+   * 场景：玩家刷新页面或换标签页重新进入。旧连接走的是 `allowReconnection`
+   * 宽限期（60 秒），期间玩家仍以 `online = false` 留在房间里；新连接一进来
+   * 就会出现「同一个昵称两个人」。这里在加入前把这类残留移除，让重进等价于换个身份继续。
+   *
+   * 只清理离线者，不会误伤在线的同名玩家（同一房间允许重名是既有行为）。
+   */
+  private removeOfflineDuplicate(nickname: string): void {
+    const staleIds = findOfflineDuplicates(
+      this.collectRulePlayers(),
+      (playerId) => this.state.players.get(playerId)?.nickname ?? '',
+      nickname,
+    );
+    for (const staleId of staleIds) {
+      logger.info({ roomId: this.roomId, playerId: staleId, nickname }, '清理同名离线残留');
+      this.removePlayer(staleId);
+    }
+  }
 
   private removePlayer(sessionId: string): void {
     const player = this.state.players.get(sessionId);

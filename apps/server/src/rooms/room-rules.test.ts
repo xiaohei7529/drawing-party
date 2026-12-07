@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ErrorCode, GamePhase } from '@drawing-party/constants';
-import { checkCanStart, pickNextHost, type RoomRulePlayer } from './room-rules';
+import {
+  checkCanStart,
+  findOfflineDuplicates,
+  pickNextHost,
+  type RoomRulePlayer,
+} from './room-rules';
 
 const readyPlayer = (id: string, overrides: Partial<RoomRulePlayer> = {}): RoomRulePlayer => ({
   id,
@@ -89,5 +94,41 @@ describe('pickNextHost', () => {
 
   it('没有剩余玩家时返回 null', () => {
     expect(pickNextHost([readyPlayer('only')], 'only')).toBeNull();
+  });
+});
+
+describe('findOfflineDuplicates', () => {
+  const nicknames: Record<string, string> = {
+    stale: '小明',
+    alive: '小明',
+    other: '小红',
+  };
+  const nicknameOf = (playerId: string): string => nicknames[playerId] ?? '';
+
+  it('只返回同名且离线的玩家', () => {
+    const duplicates = findOfflineDuplicates(
+      [readyPlayer('stale', { online: false }), readyPlayer('alive'), readyPlayer('other')],
+      nicknameOf,
+      '小明',
+    );
+    expect(duplicates).toEqual(['stale']);
+  });
+
+  it('不会误伤在线的同名玩家', () => {
+    const duplicates = findOfflineDuplicates(
+      [readyPlayer('alive'), readyPlayer('alive2')],
+      () => '小明',
+      '小明',
+    );
+    expect(duplicates).toEqual([]);
+  });
+
+  it('昵称不同时不返回任何结果', () => {
+    const duplicates = findOfflineDuplicates(
+      [readyPlayer('stale', { online: false })],
+      nicknameOf,
+      '小刚',
+    );
+    expect(duplicates).toEqual([]);
   });
 });

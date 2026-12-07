@@ -10,6 +10,18 @@ const roomStore = useRoomStore();
 const ranking = computed(() => roomStore.finalRanking);
 
 const podiumLabels = ['冠军', '亚军', '季军'];
+
+/** 离开结算页必须断开房间连接，否则服务端会残留一条僵尸连接（同昵称会显示成两人）。 */
+async function backToLobby(): Promise<void> {
+  await roomStore.leaveRoom();
+  router.push('/lobby');
+}
+
+/** 下一局：同样先断开，再回首页重新创建/加入。 */
+async function startNextRound(): Promise<void> {
+  await roomStore.leaveRoom();
+  router.push('/');
+}
 </script>
 
 <template>
@@ -56,8 +68,8 @@ const podiumLabels = ['冠军', '亚军', '季军'];
     </div>
 
     <div class="actions">
-      <button class="secondary" @click="router.push('/lobby')">返回大厅</button>
-      <button @click="router.push('/room')">下一局</button>
+      <button class="secondary" @click="backToLobby">返回大厅</button>
+      <button @click="startNextRound">下一局</button>
     </div>
   </section>
 </template>

@@ -57,3 +57,20 @@ export function pickNextHost(
   }
   return candidates.find((player) => player.online) ?? candidates[0] ?? null;
 }
+
+/**
+ * 找出与给定昵称同名的**离线**玩家 id。
+ *
+ * 用途：玩家刷新页面或换标签页重进时，旧连接会在重连宽限期（60 秒）内以
+ * `online = false` 留在房间里；若不去重，同一个昵称就会出现两次。
+ * 只清理离线者，不会误伤在线的同名玩家。
+ */
+export function findOfflineDuplicates(
+  players: readonly RoomRulePlayer[],
+  nicknameOf: (playerId: string) => string,
+  nickname: string,
+): string[] {
+  return players
+    .filter((player) => !player.online && nicknameOf(player.id) === nickname)
+    .map((player) => player.id);
+}

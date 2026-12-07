@@ -111,11 +111,13 @@ function onSettingsInput(key: 'totalRounds' | 'drawingDurationMs', event: Event)
   }
 }
 
-// 游戏开始后跳转游戏页
+// 游戏开始后跳转游戏页。
+// 必须同时满足「状态已同步」与「确实不在 WAITING」：首个 patch 到达前 phase 为空，
+// 若不加同步判据，刚加入房间就会被误判成"游戏已开始"而直接跳进游戏页。
 watch(
-  () => roomStore.phase,
-  (phase) => {
-    if (phase !== 'WAITING') {
+  () => [roomStore.isStateSynced, roomStore.phase] as const,
+  ([synced, phase]) => {
+    if (synced && phase !== 'WAITING') {
       router.push({ name: 'game', params: { code: displayCode.value } });
     }
   },
